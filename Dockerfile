@@ -1,10 +1,10 @@
-FROM alpine:3.9 AS builder
+FROM alpine:3.13.19 AS builder
 RUN apk add --no-cache build-base
 ADD endlessh.c Makefile /
 RUN make
 
 
-FROM alpine:3.9
+FROM alpine:3.13.19
 
 COPY --from=builder /endlessh /
 
