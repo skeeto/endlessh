@@ -301,6 +301,7 @@ struct config {
     int max_line_length;
     int max_clients;
     int bind_family;
+    char banner[256];
 };
 
 #define CONFIG_DEFAULT { \
@@ -309,6 +310,7 @@ struct config {
     .max_line_length = DEFAULT_MAX_LINE_LENGTH, \
     .max_clients     = DEFAULT_MAX_CLIENTS, \
     .bind_family     = DEFAULT_BIND_FAMILY, \
+    .banner          = "", \
 }
 
 static void
@@ -392,6 +394,25 @@ config_set_bind_family(struct config *c, const char *s, int hardfail)
   }
 }
 
+static void
+config_set_banner(struct config *c, const char *s, int hardfail)
+{
+    size_t n = strlen(s);
+    if (n < 1 || n > 253) {
+        fprintf(stderr, "endlessh: Invalid banner: %s\n", s);
+        if (hardfail)
+            exit(EXIT_FAILURE);
+        return;
+    }
+    if (n >= 4 && memcmp(s, "SSH-", 4) == 0) {
+        fprintf(stderr, "endlessh: Banner must not start with SSH-\n");
+        if (hardfail)
+            exit(EXIT_FAILURE);
+        return;
+    }
+    memcpy(c->banner, s, n + 1);
+}
+
 enum config_key {
     KEY_INVALID,
     KEY_PORT,
@@ -433,6 +454,32 @@ config_load(struct config *c, const char *file, int hardfail)
             char *comment = strchr(line, '#');
             if (comment)
                 *comment = 0;
+
+            /* Banner takes the rest of the line so it can contain spaces. */
+            {
+                char *p = line;
+                while (*p == ' ' || *p == '\t')
+                    p++;
+                if (!strncmp(p, "Banner", 6) &&
+                    (p[6] == ' ' || p[6] == '\t')) {
+                    p += 6;
+                    while (*p == ' ' || *p == '\t')
+                        p++;
+                    char *end = p + strlen(p);
+                    while (end > p && (end[-1] == '\n' || end[-1] == '\r' ||
+                                       end[-1] == ' ' || end[-1] == '\t'))
+                        *--end = 0;
+                    if (!*p) {
+                        fprintf(stderr, "%s:%ld: Missing value\n",
+                                file, lineno);
+                        if (hardfail)
+                            exit(EXIT_FAILURE);
+                        continue;
+                    }
+                    config_set_banner(c, p, hardfail);
+                    continue;
+                }
+            }
 
             /* Parse tokes on line */
             char *save = 0;
@@ -511,6 +558,8 @@ config_log(const struct config *c)
         c->bind_family == AF_INET6 ? "IPv6 Only" :
         c->bind_family == AF_INET  ? "IPv4 Only" :
                                 "IPv4 Mapped IPv6");
+    if (c->banner[0])
+        logmsg(log_info, "Banner %s", c->banner);
 }
 
 static void
@@ -600,10 +649,15 @@ server_create(int port, int family)
 
 /* Write a line to a client, returning client if it's still up. */
 static struct client *
-sendline(struct client *client, int max_line_length, unsigned long *rng)
+sendline(struct client *client, int max_line_length, const char *banner,
+         unsigned long *rng)
 {
     char line[256];
-    int len = randline(line, max_line_length, rng);
+    int len;
+    if (banner && banner[0])
+        len = snprintf(line, sizeof(line), "%s\r\n", banner);
+    else
+        len = randline(line, max_line_length, rng);
     for (;;) {
         ssize_t out = write(client->fd, line, len);
         logmsg(log_debug, "write(%d) = %d", client->fd, (int)out);
@@ -764,7 +818,7 @@ main(int argc, char **argv)
         while (fifo->head) {
             if (fifo->head->send_next <= now) {
                 struct client *c = fifo_pop(fifo);
-                if (sendline(c, config.max_line_length, &rng)) {
+                if (sendline(c, config.max_line_length, config.banner, &rng)) {
                     c->send_next = now + config.delay;
                     fifo_append(fifo, c);
                 }

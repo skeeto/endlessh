@@ -75,6 +75,11 @@ down the daemon, allowing it to write a complete, consistent log.
 A SIGHUP signal requests a reload of its configuration file.
 .Pp
 A SIGUSR1 signal will print connections stats to the log.
+.Pp
+The configuration file may set
+.Ic Banner
+to a fixed line that is sent instead of random data.
+Random banners remain the default.
 .Sh FILES
 .Bl -tag -width /etc/endlessh/config -compact
 .It Pa /etc/endlessh/config

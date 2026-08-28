@@ -79,6 +79,10 @@ LogLevel 0
 #   4 = Use IPv4 only
 #   6 = Use IPv6 only
 BindFamily 0
+
+# Optional. If set, this line is sent instead of random data.
+# Random remains the default when Banner is omitted.
+# Banner Welcome to my blocklist
 ```
 
 ## Build issues
